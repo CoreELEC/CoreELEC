@@ -3,7 +3,7 @@
 # Copyright (C) 2018-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="libamcodec"
-PKG_VERSION="3bf31e619d05ff7cd15d33b7828c9cd320c712c9"
+PKG_VERSION="0b589a2ef11ebfde9ecad1db4d324ff1cc7fd1d2"
 PKG_SHA256=""
 PKG_LICENSE="proprietary"
 PKG_SITE="http://openlinux.amlogic.com"
