@@ -2,7 +2,7 @@
 # Copyright (C) 2024-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="common_drivers"
-PKG_VERSION="7f7cb7267dd38530b16430d29ceee92614b3b4af"
+PKG_VERSION="b4b8e6dde4b112e5e7fbdeb4c2a28e357b543586"
 PKG_SHA256=""
 PKG_LICENSE="GPL-2.0+ OR MIT"
 PKG_SITE="https://coreelec.org"
