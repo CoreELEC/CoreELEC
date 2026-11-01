@@ -2,12 +2,13 @@
 # Copyright (C) 2024-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="mt7668-wifi-bt"
-PKG_VERSION="8bfb0479ea607c3bab4a5f4e3dcc6be2278d6f79"
+PKG_VERSION="6f09233b8e708a105f1d4e9c2bb150687093f373"
 PKG_SHA256=""
 PKG_ARCH="arm aarch64"
 PKG_LICENSE="GPL"
 PKG_SITE="https://github.com/noob404yt/mt7668-wifi-bt"
 PKG_URL="https://github.com/CoreELEC/MT7668/archive/${PKG_VERSION}.tar.gz"
+PKG_GIT_BRANCH="6.12"
 PKG_DEPENDS_TARGET="toolchain linux"
 PKG_NEED_UNPACK="${LINUX_DEPENDS}"
 PKG_LONGDESC="WiFi & Bluetooth Drivers for MT7668"
