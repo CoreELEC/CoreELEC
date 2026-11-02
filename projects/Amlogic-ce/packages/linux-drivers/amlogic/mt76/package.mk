@@ -2,7 +2,7 @@
 # Copyright (C) 2025-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="mt76"
-PKG_VERSION="70de2dd8d40393017aac014c1870068eef4064ba"
+PKG_VERSION="3df5a0fd54f8cc3419ee2e84c912e1835dbd152e"
 PKG_SHA256=""
 PKG_ARCH="arm aarch64"
 PKG_LICENSE="GPL"
