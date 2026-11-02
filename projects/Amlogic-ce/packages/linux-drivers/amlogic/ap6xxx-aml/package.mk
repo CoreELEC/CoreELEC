@@ -2,7 +2,7 @@
 # Copyright (C) 2022-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="ap6xxx-aml"
-PKG_VERSION="0df9331ba80d321254bec8d7a2d53a30e724458a"
+PKG_VERSION="066da81f27830cdeb20eb150135153cf60415514"
 PKG_SHA256=""
 PKG_ARCH="arm aarch64"
 PKG_LICENSE="GPL"
