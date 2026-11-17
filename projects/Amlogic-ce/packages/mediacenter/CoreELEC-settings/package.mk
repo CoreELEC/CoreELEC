@@ -2,7 +2,7 @@
 # Copyright (C) 2022-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="CoreELEC-settings"
-PKG_VERSION="39f97511b91d478cd9abe5e823c2220146502567"
+PKG_VERSION="e524aa718cf40649d7790f19cf2efe1bc7272526"
 PKG_SHA256=""
 PKG_LICENSE="GPL"
 PKG_SITE="https://coreelec.org"
