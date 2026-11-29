@@ -1,0 +1,229 @@
+From 5e9f1219580386775e4f5b4c5acefb62fe31ab9e Mon Sep 17 00:00:00 2001
+From: matthane <matthan.evans@icloud.com>
+Date: Sat, 28 Nov 2026 01:23:26 -0600
+Subject: [PATCH] avcodec/mlp_parser: add skipped units to the major sync
+ timestamp
+
+Out of sync, the parser drops the data before the next major sync.
+That frame then keeps the timestamps of the packet the search began
+in, up to a major sync interval (about 107 ms in TrueHD) too early.
+
+Keep the timestamps of the last packet that starts in the dropped data
+and walk the access units from its start. When they end exactly at the
+major sync and every one passes the decoder's header checks, or
+stricter ones, for the substream count the sync declares, time the
+sync by that packet plus the samples in between. Otherwise the
+timestamps stay as they were.
+
+The checks are parity, the nonrestart bit, ordered substream ends
+inside the unit and no extraword in MLP. With parity alone, 1 in 1.2
+million fuzzed packetisations got a wrong timestamp where it had been
+exact. A TrueHD terminator for any substream count in the unit before
+the major sync makes the count unknown. A terminator ends the stream,
+so earlier units cannot have one, and a match there is substream data.
+An access unit lasts 1/1200 s in the 48 kHz rate family and 1/1102.5 s
+in the 44.1 kHz one, so a declared rate in the other family than the
+major sync's also leaves the timestamps as they were.
+
+ff_fetch_timestamp() cannot give this: its AV_PARSER_PTS_NB entries
+are reused within the dropped data, which spans up to about 128
+packets with laced Matroska. The frame after the sync now starts the
+next timestamp search, so it no longer repeats the stamp of an earlier
+packet.
+---
+ libavcodec/mlp_parser.c | 130 +++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 129 insertions(+), 1 deletion(-)
+
+diff --git a/libavcodec/mlp_parser.c b/libavcodec/mlp_parser.c
+index 4f348c5d4d..fb3f554ad8 100644
+--- a/libavcodec/mlp_parser.c
++++ b/libavcodec/mlp_parser.c
+@@ -27,6 +27,7 @@
+ #include <stdint.h>
+ 
+ #include "libavutil/internal.h"
++#include "libavutil/intreadwrite.h"
+ #include "get_bits.h"
+ #include "parser.h"
+ #include "mlp_parse.h"
+@@ -42,10 +43,76 @@ typedef struct MLPParseContext
+     int in_sync;
+ 
+     int num_substreams;
++
++    int64_t anchor_pts;
++    int64_t anchor_dts;
++    int64_t anchor_pos;
++    int anchor_start;      ///< offset of the anchor packet in the dropped data, -1 if none
++    int skipped_units;     ///< access units dropped from there to the major sync, -1 if unknown
++    unsigned skipped_mask; ///< bit n set if every dropped unit is valid with n substreams
+ } MLPParseContext;
+ 
++/**
++ * Check the header of an access unit without a major sync as the decoder
++ * does, for each possible number of substreams.
++ *
++ * @param buf    the access unit
++ * @param length its length in bytes, at least 4
++ * @param is_mlp nonzero for MLP, zero for TrueHD
++ * @param eos    set to a mask with bit n set if, with n substreams, a substream
++ *               ends with a terminator that shortens the unit
++ * @return a mask with bit n set if the header is valid with n substreams
++ */
++static unsigned check_access_unit(const uint8_t *buf, int length, int is_mlp, unsigned *eos)
++{
++    int ends[MAX_SUBSTREAMS], checks[MAX_SUBSTREAMS];
++    uint8_t parity_bits = ff_mlp_calculate_parity(buf, 4);
++    int header_size = 4;
++    unsigned mask = 0;
++
++    *eos = 0;
++
++    for (int substr = 0; substr < MAX_SUBSTREAMS; substr++) {
++        const uint8_t *h = buf + header_size;
++        int size;
++
++        // without a major sync, every substream header has nonrestart_substr set
++        if (header_size + 2 > length || !(h[0] & 0x40))
++            break;
++        size = h[0] & 0x80 ? 4 : 2;
++        if (header_size + size > length || (size > 2 && is_mlp))
++            break;
++        header_size   += size;
++        ends[substr]   = (AV_RB16(h) & 0xfff) * 2;
++        checks[substr] = h[0] & 0x20;
++        if (header_size + ends[substr] > length ||
++            ends[substr] < (substr ? ends[substr - 1] : 0))
++            break;
++        parity_bits ^= ff_mlp_calculate_parity(h, size);
++
++        // the substream data starts after all the headers, so recheck each substream end
++        for (int k = 0; k <= substr && !is_mlp; k++) {
++            int start = header_size + (k ? ends[k - 1] : 0);
++            int pos   = header_size + ends[k] - (checks[k] ? 6 : 4);
++
++            if (pos >= start && AV_RB16(buf + pos) == 0xD234 &&
++                (AV_RB16(buf + pos + 2) & 0x2000) && (AV_RB16(buf + pos + 2) & 0x1FFF))
++                *eos |= 1U << (substr + 1);
++        }
++
++        if ((((parity_bits >> 4) ^ parity_bits) & 0xF) == 0xF)
++            mask |= 1U << (substr + 1);
++    }
++
++    return mask;
++}
++
+ static av_cold int mlp_init(AVCodecParserContext *s)
+ {
++    MLPParseContext *mp = s->priv_data;
++
++    mp->anchor_start  = -1;
++    mp->skipped_units = -1;
+     ff_mlp_init_crc();
+     return 0;
+ }
+@@ -74,6 +141,10 @@ static int mlp_parse(AVCodecParserContext *s,
+     } else {
+         if (!mp->in_sync) {
+             // Not in sync - find a major sync header
++            int idx = s->cur_frame_start_index;
++            int new_packet = s->cur_offset == s->cur_frame_offset[idx] &&
++                             (s->cur_frame_pts[idx] != AV_NOPTS_VALUE ||
++                              s->cur_frame_dts[idx] != AV_NOPTS_VALUE);
+ 
+             for (i = 0; i < buf_size; i++) {
+                 mp->pc.state = (mp->pc.state << 8) | buf[i];
+@@ -86,17 +157,55 @@ static int mlp_parse(AVCodecParserContext *s,
+                 }
+             }
+ 
++            // a packet starting inside the major sync header cannot time it
++            if (new_packet && (!mp->in_sync || i >= 7)) {
++                mp->anchor_pts   = s->cur_frame_pts[idx];
++                mp->anchor_dts   = s->cur_frame_dts[idx];
++                mp->anchor_pos   = s->cur_frame_pos[idx];
++                mp->anchor_start = mp->pc.index + mp->pc.overread;
++            }
++
+             if (!mp->in_sync) {
+-                if (ff_combine_frame(&mp->pc, END_NOT_FOUND, &buf, &buf_size) != -1)
++                if (ff_combine_frame(&mp->pc, END_NOT_FOUND, &buf, &buf_size) != -1) {
+                     av_log(avctx, AV_LOG_WARNING, "ff_combine_frame failed\n");
++                    mp->anchor_start = -1;
++                }
+                 return buf_size;
+             }
+ 
++            mp->skipped_units = -1;
++            mp->skipped_mask  = ~0U;
+             if ((ret = ff_combine_frame(&mp->pc, i - 7, &buf, &buf_size)) < 0) {
+                 av_log(avctx, AV_LOG_WARNING, "ff_combine_frame failed\n");
++                mp->anchor_start = -1;
+                 return ret;
+             }
+ 
++            // buf holds the data dropped before the major sync: the access
++            // units from the anchor packet on must end exactly at it
++            for (int pos = mp->anchor_start, units = 0; pos >= 0 && pos <= buf_size; units++) {
++                unsigned eos;
++                int length;
++
++                if (pos == buf_size) {
++                    mp->skipped_units = units;
++                    break;
++                }
++                if (pos + 4 > buf_size)
++                    break;
++                length = (AV_RB16(buf + pos) & 0xfff) * 2;
++                if (length < 4 || pos + length > buf_size)
++                    break;
++                mp->skipped_mask &= check_access_unit(buf + pos, length,
++                                                      avctx->codec_id == AV_CODEC_ID_MLP, &eos);
++                // a terminator ends the stream, so only the unit before the sync can have one,
++                // and the stream it ends may have had any number of substreams
++                if (pos + length == buf_size && eos)
++                    mp->skipped_mask = 0;
++                pos += length;
++            }
++            mp->anchor_start = -1;
++
+             return i - 7;
+         }
+ 
+@@ -167,6 +276,24 @@ static int mlp_parse(AVCodecParserContext *s,
+ 
+         s->key_frame = 1;
+ 
++        // the dropped units last as long as the new ones only if the declared
++        // rate is in the same family, a multiple of 48 or of 44.1 kHz
++        if (mp->skipped_units >= 0 && (mp->skipped_mask >> mh.num_substreams & 1) &&
++            mh.group1_samplerate > 0 && avctx->pkt_timebase.num > 0 &&
++            !(avctx->sample_rate % (mh.group1_samplerate % 48000 ? 44100 : 48000))) {
++            int64_t skipped = av_rescale_q(mp->skipped_units * (int64_t)mh.access_unit_size,
++                                           (AVRational){ 1, mh.group1_samplerate },
++                                           avctx->pkt_timebase);
++
++            s->pts = mp->anchor_pts == AV_NOPTS_VALUE ? AV_NOPTS_VALUE :
++                     av_sat_add64(mp->anchor_pts, skipped);
++            s->dts = mp->anchor_dts == AV_NOPTS_VALUE ? AV_NOPTS_VALUE :
++                     av_sat_add64(mp->anchor_dts, skipped);
++            s->pos = mp->anchor_pos;
++            // the frame starts here, so earlier packets give no timestamps to later frames
++            s->next_frame_offset = s->cur_offset + next - buf_size;
++        }
++
+         avctx->bits_per_raw_sample = mh.group1_bits;
+         if (avctx->bits_per_raw_sample > 16)
+             avctx->sample_fmt = AV_SAMPLE_FMT_S32;
+@@ -195,6 +322,7 @@ static int mlp_parse(AVCodecParserContext *s,
+         mp->num_substreams = mh.num_substreams;
+     }
+ 
++    mp->skipped_units = -1;
+     *poutbuf = buf;
+     *poutbuf_size = buf_size;
+ 
+-- 
+2.43.0
+
