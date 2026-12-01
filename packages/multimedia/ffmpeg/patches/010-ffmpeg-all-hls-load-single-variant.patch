@@ -48,7 +48,7 @@ index 0e1a1ba..eb7a476 100644
      AVIOContext *playlist_pb;
      HLSCryptoContext  crypto_ctx;
  } HLSContext;
-@@ -277,33 +281,36 @@ static void free_init_section_list(struct playlist *pls)
+@@ -277,32 +281,35 @@ static void free_init_section_list(struct playlist *pls)
      pls->n_init_sections = 0;
  }
  
@@ -67,7 +67,6 @@ index 0e1a1ba..eb7a476 100644
 +    av_freep(&pls->pb.pub.buffer);
 +    ff_format_io_close(c->ctx, &pls->input);
 +    pls->input_read_done = 0;
-+    pls->input_reuse = 0;
 +    ff_format_io_close(c->ctx, &pls->input_next);
 +    pls->input_next_requested = 0;
 +    if (pls->ctx) {
@@ -95,7 +94,6 @@ index 0e1a1ba..eb7a476 100644
 -        av_freep(&pls->pb.pub.buffer);
 -        ff_format_io_close(c->ctx, &pls->input);
 -        pls->input_read_done = 0;
--        pls->input_reuse = 0;
 -        ff_format_io_close(c->ctx, &pls->input_next);
 -        pls->input_next_requested = 0;
 -        if (pls->ctx) {
