@@ -4,7 +4,7 @@
 # Copyright (C) 2022-present Team CoreELEC (https://coreelec.tv)
 
 PKG_NAME="kodi"
-PKG_VERSION="141a472a7fe48c11acc5633c3ae9ba3ef806ed18"
+PKG_VERSION="09e09e593d918e2ec0a3f89f3aacf81457078b33"
 PKG_SHA256=""
 PKG_LICENSE="GPL"
 PKG_SITE="http://www.kodi.tv"
