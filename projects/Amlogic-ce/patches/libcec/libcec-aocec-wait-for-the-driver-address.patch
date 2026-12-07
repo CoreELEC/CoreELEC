@@ -1,0 +1,116 @@
+From 7223801d37110cc73c09e3dfd6cd027d28761877 Mon Sep 17 00:00:00 2001
+From: Portisch <hugo.portisch@yahoo.de>
+Date: Mon, 7 Dec 2026 08:57:37 +0100
+Subject: [PATCH] fixed: AOCEC - don't announce a default address before the
+ driver has one
+
+When the box starts with the display chain off, the AOCEC driver has no
+physical address yet. libCEC then falls back to 1.0.0.0 and broadcasts
+it in <Report Physical Address> and <Active Source>, which can switch
+the TV to the wrong input. The address that the driver reports after
+the hotplug only corrected this afterwards. Without an address the
+source is now marked active and announced once the address is valid.
+---
+ src/libcec/CECClient.cpp                         | 7 ++++---
+ src/libcec/CECProcessor.cpp                      | 5 +++++
+ src/libcec/CECProcessor.h                        | 1 +
+ src/libcec/implementations/CECCommandHandler.cpp | 9 +++++++++
+ src/libcec/implementations/SLCommandHandler.cpp  | 9 +++++++++
+ 5 files changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/src/libcec/CECClient.cpp b/src/libcec/CECClient.cpp
+index 989528d9..01c602b0 100644
+--- a/src/libcec/CECClient.cpp
++++ b/src/libcec/CECClient.cpp
+@@ -341,8 +341,9 @@ bool CCECClient::SetPhysicalAddress(const libcec_configuration &configuration)
+     return true;
+   }
+ 
+-  // reset to defaults if something went wrong
+-  if (m_processor->CECInitialised()) {
++  // reset to defaults if something went wrong. the AOCEC adapter reports the address once the
++  // driver has one, a default address would make the TV switch to the wrong input
++  if (m_processor->CECInitialised() && m_processor->GetAdapterType() != ADAPTERTYPE_AOCEC) {
+     ResetPhysicalAddress();
+   }
+   return false;
+@@ -638,7 +639,7 @@ bool CCECClient::SendSetActiveSource(const cec_device_type type /* = CEC_DEVICE_
+     // and activate it
+     if (!m_processor->CECInitialised())
+       device->MarkAsActiveSource();
+-    else if (device->HasValidPhysicalAddress())
++    else
+       return device->ActivateSource();
+   }
+ 
+diff --git a/src/libcec/CECProcessor.cpp b/src/libcec/CECProcessor.cpp
+index 8497384a..48a0c700 100644
+--- a/src/libcec/CECProcessor.cpp
++++ b/src/libcec/CECProcessor.cpp
+@@ -591,6 +591,11 @@ uint16_t CCECProcessor::GetDetectedPhysicalAddress(void) const
+   return m_communication ? m_communication->GetPhysicalAddress() : CEC_INVALID_PHYSICAL_ADDRESS;
+ }
+ 
++cec_adapter_type CCECProcessor::GetAdapterType(void) const
++{
++  return m_communication ? m_communication->GetAdapterType() : ADAPTERTYPE_UNKNOWN;
++}
++
+ bool CCECProcessor::ClearLogicalAddresses(void)
+ {
+   cec_logical_addresses addresses; addresses.Clear();
+diff --git a/src/libcec/CECProcessor.h b/src/libcec/CECProcessor.h
+index cb3d8e9c..08bd8f9d 100644
+--- a/src/libcec/CECProcessor.h
++++ b/src/libcec/CECProcessor.h
+@@ -111,6 +111,7 @@ namespace CEC
+       bool                  IsPresentDevice(cec_logical_address address);
+       bool                  IsPresentDeviceType(cec_device_type type);
+       uint16_t              GetDetectedPhysicalAddress(void) const;
++      cec_adapter_type      GetAdapterType(void) const;
+       uint64_t              GetLastTransmission(void) const { return m_iLastTransmission; }
+       cec_logical_address   GetActiveSource(bool bRequestActiveSource = true);
+       bool                  IsActiveSource(cec_logical_address iAddress);
+diff --git a/src/libcec/implementations/CECCommandHandler.cpp b/src/libcec/implementations/CECCommandHandler.cpp
+index f7ce92c6..16661878 100644
+--- a/src/libcec/implementations/CECCommandHandler.cpp
++++ b/src/libcec/implementations/CECCommandHandler.cpp
+@@ -1367,6 +1367,15 @@ bool CCECCommandHandler::ActivateSource(bool bTransmitDelayedCommandsOnly /* = f
+     // retry later
+     if (bActiveSourceFailed || !bSourceSwitchAllowed)
+     {
++      // without a valid physical address the source is activated when the address changes
++      if (!m_busDevice->HasValidPhysicalAddress())
++      {
++        LIB_CEC->AddLog(CEC_LOG_DEBUG, "'%s' has no valid physical address, activating it when it has one", m_busDevice->GetLogicalAddressName());
++        CLockObject lock(m_mutex);
++        m_iActiveSourcePending = 0;
++        return false;
++      }
++
+       LIB_CEC->AddLog(CEC_LOG_DEBUG, "failed to make '%s' the active source. will retry later", m_busDevice->GetLogicalAddressName());
+       int64_t now(GetTimeMs());
+       CLockObject lock(m_mutex);
+diff --git a/src/libcec/implementations/SLCommandHandler.cpp b/src/libcec/implementations/SLCommandHandler.cpp
+index 9cd57abc..7efbdbe5 100644
+--- a/src/libcec/implementations/SLCommandHandler.cpp
++++ b/src/libcec/implementations/SLCommandHandler.cpp
+@@ -524,6 +524,15 @@ bool CSLCommandHandler::ActivateSource(bool bTransmitDelayedCommandsOnly /* = fa
+     // retry later
+     if (bActiveSourceFailed || !bSourceSwitchAllowed)
+     {
++      // without a valid physical address the source is activated when the address changes
++      if (!m_busDevice->HasValidPhysicalAddress())
++      {
++        LIB_CEC->AddLog(CEC_LOG_DEBUG, "'%s' has no valid physical address, activating it when it has one", m_busDevice->GetLogicalAddressName());
++        CLockObject lock(m_mutex);
++        m_iActiveSourcePending = 0;
++        return false;
++      }
++
+       LIB_CEC->AddLog(CEC_LOG_DEBUG, "failed to make '%s' the active source. will retry later", m_busDevice->GetLogicalAddressName());
+       int64_t now(GetTimeMs());
+       CLockObject lock(m_mutex);
+-- 
+2.43.0
+
