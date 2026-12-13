@@ -1,0 +1,42 @@
+From 40b4a1ae6f2ea09bd008131e7fa3ebb4038b2921 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 20:55:20 +0100
+Subject: [PATCH] AMLDisplay: send the 3D signal again after a mode switch
+
+On SoCs that send the side-by-side or top-bottom signal after the mode
+set, a mode switch during 3D playback, e.g. from 2160p to 1080p, left
+the signal unsent: handle_display_stereo_mode() skips it as the stereo
+mode is unchanged. The display then got the new mode without 3D.
+
+Turn the signal off before the mode set when the mode really changes,
+so it is sent again after it.
+---
+ xbmc/windowing/amlogic/AMLDisplay.cpp | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/xbmc/windowing/amlogic/AMLDisplay.cpp b/xbmc/windowing/amlogic/AMLDisplay.cpp
+index 5076d7acd4..fedbc084d3 100644
+--- a/xbmc/windowing/amlogic/AMLDisplay.cpp
++++ b/xbmc/windowing/amlogic/AMLDisplay.cpp
+@@ -1094,9 +1094,18 @@ bool CAMLDisplay::set_native_resolution(const RESOLUTION_INFO &res, std::string
+   }
+   else
+   {
++    // strId can carry the 3D formats after the mode name
++    const std::string mode = res.strId.substr(0, res.strId.find(' '));
++    const bool mode_change =
++        force_mode_switch ||
++        !StringUtils::EqualsNoCase(m_amlDRMUtils->aml_get_drmDevice_mode(), mode);
++
+     if (stereo_mode == RenderStereoMode::HARDWAREBASED ||
+         stereo_mode == RenderStereoMode::OFF || stereo_mode == RenderStereoMode::MONO)
+       handle_display_stereo_mode(stereo_mode);
++    // the side-by-side and top-bottom signal is sent after the mode set, so a new mode needs it again
++    else if (mode_change)
++      handle_display_stereo_mode(RenderStereoMode::OFF);
+     result = set_display_resolution(res, framebuffer_name, force_mode_switch, hotplug_mode_switch);
+     if (stereo_mode != RenderStereoMode::HARDWAREBASED &&
+         stereo_mode != RenderStereoMode::OFF && stereo_mode != RenderStereoMode::MONO)
+-- 
+2.43.0
+
