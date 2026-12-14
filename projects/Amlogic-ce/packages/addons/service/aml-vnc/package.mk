@@ -2,9 +2,9 @@
 # Copyright (C) 2018-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="aml-vnc"
-PKG_VERSION="1.4.1"
-PKG_SHA256="300a7e923cab473fc84c5c821752a258d4cd88eba078828aa39047270cfcb812"
-PKG_REV="1"
+PKG_VERSION="1.4.2"
+PKG_SHA256="0236a5dde03cdaeb846ba7ae61561e8d1ce904b3f73217f7d740c880cf6e66e3"
+PKG_REV="2"
 PKG_ARCH="arm aarch64"
 PKG_LICENSE="GPL"
 PKG_SITE="https://github.com/dtechsrv/aml-vnc-server/"
