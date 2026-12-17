@@ -189,6 +189,13 @@
       </cmd>
     </edid>
   </custom_edid>
+  <cec_osd_name status="default" version="0">
+    <osd_name name="custom">
+      <cmd path="/amhdmitx/vend_data product_desc" type="s">
+        <value/>
+      </cmd>
+    </osd_name>
+  </cec_osd_name>
 
   <emmc status="HS200" version="0">
     <high_speed name="HS200,HS400">
