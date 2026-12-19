@@ -4,7 +4,7 @@
 # Copyright (C) 2024-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="linux"
-PKG_VERSION="49a519a4cec58dc4201e8b7353b81b88ad5a1f94"
+PKG_VERSION="76ea53f1669a3b67e5edd23475c230c0da619963"
 PKG_SHA256=""
 PKG_LICENSE="GPL"
 PKG_SITE="http://www.kernel.org"
