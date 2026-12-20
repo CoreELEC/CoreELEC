@@ -1,0 +1,34 @@
+From 24ba395347585fc576bb94881eb1b2e600f66ed9 Mon Sep 17 00:00:00 2001
+From: Oli Z <damnms@trustserv.de>
+Date: Sun, 20 Dec 2026 01:24:45 +0100
+Subject: [PATCH] gsupplicant: Allow WPA-EAP-SHA256 for IEEE 802.1X networks
+
+The scan code already maps an AP that offers only WPA-EAP-SHA256 to
+IEEE 802.1X security, but the network is then handed to wpa_supplicant
+with key_mgmt "WPA-EAP". wpa_supplicant finds no matching BSS, so
+WPA3-Enterprise only APs can not be used.
+
+Offer WPA-EAP-SHA256 in addition to WPA-EAP and set management frame
+protection to optional, as already done for PSK and SAE networks.
+---
+ gsupplicant/supplicant.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/gsupplicant/supplicant.c b/gsupplicant/supplicant.c
+index 5e28995..b0f8408 100644
+--- a/gsupplicant/supplicant.c
++++ b/gsupplicant/supplicant.c
+@@ -4963,7 +4963,9 @@ static void add_network_security(DBusMessageIter *dict, GSupplicantSSID *ssid)
+ 		add_network_security_proto(dict, ssid);
+ 		break;
+ 	case G_SUPPLICANT_SECURITY_IEEE8021X:
+-		key_mgmt = "WPA-EAP";
++		key_mgmt = "WPA-EAP WPA-EAP-SHA256";
++		ieee80211w = G_SUPPLICANT_MFP_OPTIONAL;
++		add_network_ieee80211w(dict, ssid, ieee80211w);
+ 		add_network_security_eap(dict, ssid);
+ 		add_network_security_ciphers(dict, ssid);
+ 		add_network_security_proto(dict, ssid);
+-- 
+2.47.3
+
