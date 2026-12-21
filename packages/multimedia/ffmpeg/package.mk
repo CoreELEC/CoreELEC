@@ -100,6 +100,13 @@ if [ "${DISPLAYSERVER}" != "x11" ]; then
   PKG_FFMPEG_VAAPI=" --enable-libdrm"
 fi
 
+if listcontains "${GRAPHIC_DRIVERS}" "(nvidia|nvidia-ng)"; then
+  PKG_DEPENDS_TARGET+=" nv-codec-headers llvm:host"
+  PKG_FFMPEG_NVCODEC="--enable-ffnvcodec --enable-cuda-llvm --nvcc=${TOOLCHAIN}/bin/clang"
+else
+  PKG_FFMPEG_NVCODEC="--disable-ffnvcodec"
+fi
+
 if build_with_debug; then
   PKG_FFMPEG_DEBUG="--enable-debug --disable-stripping"
 else
@@ -185,6 +192,7 @@ configure_target() {
               --disable-small \
               ${PKG_FFMPEG_V4L2} \
               ${PKG_FFMPEG_VAAPI} \
+              ${PKG_FFMPEG_NVCODEC} \
               --disable-vdpau \
               ${PKG_FFMPEG_RPI} \
               --enable-runtime-cpudetect \
