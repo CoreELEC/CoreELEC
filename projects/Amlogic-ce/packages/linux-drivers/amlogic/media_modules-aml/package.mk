@@ -2,7 +2,7 @@
 # Copyright (C) 2018-present Team CoreELEC (https://coreelec.org)
 
 PKG_NAME="media_modules-aml"
-PKG_VERSION="74cabb1bac1270db3fd5d07101597ecd3dab39c6"
+PKG_VERSION="8c847a4b712a37bc74f1083f5c57daa4515f24d3"
 PKG_SHA256=""
 PKG_LICENSE="GPL"
 PKG_SITE="https://coreelec.org"
