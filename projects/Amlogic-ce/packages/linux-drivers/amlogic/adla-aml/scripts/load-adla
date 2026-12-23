@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-only
+set -eu
+
+# Only load on the tested device. The identifier ends with a NUL.
+[ -r /proc/device-tree/coreelec-dt-id ] || exit 0
+[ "$(tr -d '\000' < /proc/device-tree/coreelec-dt-id)" = s6_s905x5_ugoos_am9_pro ] || exit 0
+[ ! -e /storage/.config/am9-disable-adla ] || exit 0
+[ ! -c /dev/adla0 ] && [ ! -d /sys/module/adla_core ] || exit 0
+exec insmod /usr/lib/am9/adla_core.ko
