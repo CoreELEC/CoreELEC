@@ -42,14 +42,18 @@ command_exists()
 
 single_stacktrace()
 {
+  GDB="systemd-run --quiet --collect --wait --pipe -p PrivateDevices=yes gdb"
+
   # core filename is "core.*kodi.bin.*"
   find "${1}" -name 'core.*kodi.bin.*' | while read core; do
     echo "=====>  Core file: "${core}"" >> ${FILE}
     echo "        =========================================" >> ${FILE}
+    # gdb opens every file mapped in the core, including /dev/snd/pcm*, and hangs
+    # if the device is in use: https://sourceware.org/bugzilla/show_bug.cgi?id=32069
     if [ -f /storage/.config/debug.enhanced ]; then
-      gdb /usr/lib/kodi/kodi.bin --core="${core}" --batch -ex "thread apply all bt full" -ex "info registers" -ex "set print asm-demangle on" -ex "disassemble" 2>/dev/null >> ${FILE}
+      ${GDB} /usr/lib/kodi/kodi.bin --core="${core}" --batch -ex "thread apply all bt full" -ex "info registers" -ex "set print asm-demangle on" -ex "disassemble" 2>/dev/null >> ${FILE}
     else
-      gdb /usr/lib/kodi/kodi.bin --core="${core}" --batch -ex "thread apply all bt" 2>/dev/null >> ${FILE}
+      ${GDB} /usr/lib/kodi/kodi.bin --core="${core}" --batch -ex "thread apply all bt" 2>/dev/null >> ${FILE}
     fi
     rm -f "${core}"
   done
