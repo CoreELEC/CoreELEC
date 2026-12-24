@@ -1,0 +1,54 @@
+From e2a40dc7486049e6902e7a3ee577764791a76476 Mon Sep 17 00:00:00 2001
+From: Tyler Feldstein <62386566+tylerfeldstein@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:50:49 -0500
+Subject: [PATCH] Bluetooth: finish the disconnect before a sleep
+
+Before a sleep the kernel disconnects every device and waits until the
+list of connections is empty. hci_disconn_complete_evt() looks at that list
+before it takes the closed connection off it, so it is never empty then, the
+wait runs into its 2 second timeout ("Suspend timeout bit: 6") and the
+passive scan that lets a device come back is not set up.
+
+Look at the list after hci_conn_del(). v5.10.200 has this order, v5.15 to
+v5.16 do not, and v5.17 replaced the code.
+---
+ net/bluetooth/hci_event.c | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/net/bluetooth/hci_event.c b/net/bluetooth/hci_event.c
+index cfdaaec..80108c1 100644
+--- a/net/bluetooth/hci_event.c
++++ b/net/bluetooth/hci_event.c
+@@ -2998,14 +2998,6 @@ static void hci_disconn_complete_evt(struct hci_dev *hdev, struct sk_buff *skb)
+ 
+ 	hci_disconn_cfm(conn, ev->reason);
+ 
+-	/* The suspend notifier is waiting for all devices to disconnect so
+-	 * clear the bit from pending tasks and inform the wait queue.
+-	 */
+-	if (list_empty(&hdev->conn_hash.list) &&
+-	    test_and_clear_bit(SUSPEND_DISCONNECTING, hdev->suspend_tasks)) {
+-		wake_up(&hdev->suspend_wait_q);
+-	}
+-
+ 	/* Re-enable advertising if necessary, since it might
+ 	 * have been disabled by the connection. From the
+ 	 * HCI_LE_Set_Advertise_Enable command description in
+@@ -3023,6 +3015,14 @@ static void hci_disconn_complete_evt(struct hci_dev *hdev, struct sk_buff *skb)
+ 
+ 	hci_conn_del(conn);
+ 
++	/* The suspend notifier is waiting for all devices to disconnect so
++	 * clear the bit from pending tasks and inform the wait queue.
++	 */
++	if (list_empty(&hdev->conn_hash.list) &&
++	    test_and_clear_bit(SUSPEND_DISCONNECTING, hdev->suspend_tasks)) {
++		wake_up(&hdev->suspend_wait_q);
++	}
++
+ unlock:
+ 	hci_dev_unlock(hdev);
+ }
+-- 
+2.54.0 (Apple Git-157)
+
