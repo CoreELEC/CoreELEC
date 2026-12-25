@@ -112,6 +112,9 @@
   # Space separated list is supported,
   # e.g. ADDITIONAL_DRIVERS="DRIVER1 DRIVER2"
   # ADDITIONAL_DRIVERS+=""
+    if [ "${TARGET_ARCH}" = "aarch64" ]; then
+      ADDITIONAL_DRIVERS+=" adla-aml libadla-aml"
+    fi
 
   # additional Firmware to use (dvb-firmware, misc-firmware, wlan-firmware)
   # Space separated list is supported,
