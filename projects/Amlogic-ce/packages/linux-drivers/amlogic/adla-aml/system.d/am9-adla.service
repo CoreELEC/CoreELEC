@@ -1,0 +1,18 @@
+[Unit]
+Description=Ugoos AM9 Pro ADLA accelerator
+After=media_modules-aml.service
+Before=kodi.service
+ConditionPathExists=/proc/device-tree/coreelec-dt-id
+ConditionPathExists=/usr/lib/am9/adla_core.ko
+ConditionPathExists=!/storage/.config/am9-disable-adla
+ConditionPathExists=!/sys/module/adla_core
+ConditionPathExists=!/dev/adla0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/lib/am9/load-adla
+TimeoutStartSec=10s
+
+[Install]
+WantedBy=multi-user.target
