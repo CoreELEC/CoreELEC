@@ -33,6 +33,19 @@ android_wrapper() {
   return ${?}
 }
 
+wait_for_tee_supplicant() {
+  local tee_pid=$(cat ${TEE_SUPPLICANT_PID_FILE})
+  local i
+
+  # tee-supplicant is ready when it has opened its device, wait max. about 5 seconds
+  for i in $(seq 50); do
+    ls -l /proc/${tee_pid}/fd 2>/dev/null | grep -q "/dev/teepriv" && return 0
+    sleep 0.1
+  done
+
+  message "tee-supplicant is not ready"
+}
+
 run_tee_from_coreelec() {
   message "run tee from coreelec start"
 
@@ -64,8 +77,7 @@ run_tee_from_coreelec() {
     echo ${!} >${TEE_SUPPLICANT_PID_FILE}
   fi
 
-  # wait for tee-supplicant process to start
-  sleep 5
+  wait_for_tee_supplicant
 
   tee_preload_fw ${VIDEO_UCODE_BIN_PATH}
   local rv=${?}
@@ -83,8 +95,7 @@ run_tee_from_android9() {
 
   LD_LIBRARY_PATH=/vendor/lib:/system/lib:${LD_LIBRARY_PATH} /vendor/bin/tee-supplicant &
   echo ${!} >${TEE_SUPPLICANT_PID_FILE}
-  # wait for tee-supplicant process to start
-  sleep 5
+  wait_for_tee_supplicant
 
   LD_LIBRARY_PATH=/vendor/lib:/system/lib:${LD_LIBRARY_PATH} /vendor/bin/tee_preload_fw "$VIDEO_UCODE_BIN_PATH"
   local rv=${?}
@@ -157,8 +168,7 @@ EOF
 
   android_wrapper exec /vendor/bin/tee-supplicant &
   echo ${!} >${TEE_SUPPLICANT_PID_FILE}
-  # wait for tee-supplicant process to start
-  sleep 5
+  wait_for_tee_supplicant
 
   android_wrapper /vendor/bin/tee_preload_fw ${VIDEO_UCODE_BIN_PATH}
   local rv=${?}
