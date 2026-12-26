@@ -8,7 +8,7 @@ scan and the sleep itself, and its connection stayed open while the box slept.
 
 Whatever arrives over an open connection wakes the host. This remote sends its
 battery level by itself, whether or not notifications are on, and so the box
-woke 5 and 25 seconds after it was turned off, with nobody touching the remote.
+woke 5 and 25 seconds into its sleep, with nobody touching the remote.
 
 Wait 1.5 seconds after the scan is on, disconnect a device that came back, and
 do this until it stays away, at most five times. The remote came back twice in
@@ -21,12 +21,14 @@ that were saved for the resume, so hci_req_prepare_suspend() skips that part.
 diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
 --- a/net/bluetooth/hci_core.c
 +++ b/net/bluetooth/hci_core.c
-@@ -3702,6 +3702,63 @@ static void hci_clear_wake_reason(struct
+@@ -3702,6 +3702,77 @@ static void hci_clear_wake_reason(struct
  	hci_dev_unlock(hdev);
  }
  
 +/* How long a device gets to come back after it was disconnected for a sleep,
-+ * and how often it is disconnected again.
++ * and how often it is disconnected again. The remote of an AM9 Pro came back
++ * twice in a row before it stayed away. The limit is there so that a device
++ * that never gives up cannot keep the host awake.
 + */
 +#define SUSPEND_RECONNECT_TIMEOUT	msecs_to_jiffies(1500)
 +#define SUSPEND_RECONNECT_TRIES		5
@@ -48,13 +50,25 @@ diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
 +	return connected;
 +}
 +
-+/* Some remotes connect again as soon as they are disconnected. The scan for
-+ * wakeable devices is on by then, so the connection is accepted, and it would
-+ * stay open during the sleep. Whatever the device sends then wakes the host,
-+ * for example its battery level.
++/* Keep a device that comes back before the sleep from waking the host.
 + *
-+ * Give the device time to come back and disconnect it again until it stays
-+ * away. It can still wake the host, by asking for a new connection.
++ * Some remotes connect again as soon as they are disconnected. The one of the
++ * Ugoos AM9 Pro needs 0.1 to 0.6 seconds. The scan for wakeable devices is on
++ * by then, so the connection is accepted, and it would stay open during the
++ * sleep. Whatever the device sends then wakes the host. This remote sends its
++ * battery level by itself, and the box woke 5 and 25 seconds into its sleep,
++ * with nobody touching the remote.
++ *
++ * It does not help to turn the battery notifications off, because this remote
++ * sends them anyway. Leaving the device connected on purpose does not work
++ * either: the controller reports on an encrypted connection about every 30
++ * seconds, and that wakes the host as well.
++ *
++ * So give the device time to come back, and disconnect it again until it stays
++ * away. It can still wake the host: a button press makes it ask for a new
++ * connection, and the scan sees that.
++ *
++ * This runs before user space is frozen and only if a device was connected.
 + */
 +static int hci_suspend_settle(struct hci_dev *hdev)
 +{
@@ -85,7 +99,7 @@ diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
  static int hci_suspend_notifier(struct notifier_block *nb, unsigned long action,
  				void *data)
  {
-@@ -3709,6 +3766,7 @@ static int hci_suspend_notifier(struct n
+@@ -3709,6 +3780,7 @@ static int hci_suspend_notifier(struct n
  		container_of(nb, struct hci_dev, suspend_notifier);
  	int ret = 0;
  	u8 state = BT_RUNNING;
@@ -93,7 +107,7 @@ diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
  
  	/* If powering down, wait for completion. */
  	if (mgmt_powering_down(hdev)) {
-@@ -3729,6 +3787,7 @@ static int hci_suspend_notifier(struct n
+@@ -3729,6 +3801,7 @@ static int hci_suspend_notifier(struct n
  		 *    connectable (disabling scanning)
  		 *  - Second, program event filter/accept list and enable scan
  		 */
@@ -101,7 +115,7 @@ diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
  		ret = hci_change_suspend_state(hdev, BT_SUSPEND_DISCONNECT);
  		if (!ret)
  			state = BT_SUSPEND_DISCONNECT;
-@@ -3739,6 +3798,8 @@ static int hci_suspend_notifier(struct n
+@@ -3739,6 +3812,8 @@ static int hci_suspend_notifier(struct n
  		if (!ret && !(hdev->prevent_wake && hdev->prevent_wake(hdev))) {
  			ret = hci_change_suspend_state(hdev,
  						BT_SUSPEND_CONFIGURE_WAKE);
@@ -113,12 +127,14 @@ diff --git a/net/bluetooth/hci_core.c b/net/bluetooth/hci_core.c
 diff --git a/net/bluetooth/hci_request.c b/net/bluetooth/hci_request.c
 --- a/net/bluetooth/hci_request.c
 +++ b/net/bluetooth/hci_request.c
-@@ -1321,6 +1321,12 @@ void hci_req_prepare_suspend(struct hci_
+@@ -1321,6 +1321,14 @@ void hci_req_prepare_suspend(struct hci_
  	hci_req_init(&req, hdev);
  
  	if (next == BT_SUSPEND_DISCONNECT) {
-+		/* A device came back while suspending. Everything else is
-+		 * paused already, and the states to restore are saved.
++		/* Second round, for a device that came back while suspending
++		 * (hci_suspend_settle). Everything else is paused already.
++		 * Saving the states of discovery and advertising again would
++		 * replace the ones to restore with the paused ones.
 +		 */
 +		if (hdev->suspended)
 +			goto disconnect;
@@ -126,7 +142,7 @@ diff --git a/net/bluetooth/hci_request.c b/net/bluetooth/hci_request.c
  		/* Mark device as suspended */
  		hdev->suspended = true;
  
-@@ -1374,6 +1380,7 @@ void hci_req_prepare_suspend(struct hci_
+@@ -1374,6 +1382,7 @@ void hci_req_prepare_suspend(struct hci_
  		/* Run commands before disconnecting */
  		hci_req_run(&req, suspend_req_complete);
  
