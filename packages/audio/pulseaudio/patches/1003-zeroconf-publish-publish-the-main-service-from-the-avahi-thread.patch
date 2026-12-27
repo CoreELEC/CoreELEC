@@ -1,0 +1,78 @@
+From e234d677872a2a7cbb3f5a726a0ad032fb9f87d2 Mon Sep 17 00:00:00 2001
+From: Tyler Feldstein <62386566+tylerfeldstein@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:40:03 -0500
+Subject: [PATCH 1/2] zeroconf-publish: Publish the main service from the Avahi
+ thread
+
+publish_all_services() runs in the PA mainloop. It hands each sink and source to
+the Avahi thread, but called publish_main_service() directly, and without the
+mainloop lock. Both threads then create entry groups for the same AvahiClient,
+and libavahi-client is not thread safe. Its list of groups can be damaged, so
+that a group stays in the list after it was freed.
+
+This is not noticed until the Avahi daemon goes away, for example at shutdown.
+client_callback() then frees all groups, avahi_client_free() finds the one that
+is left in the list and frees it again:
+
+  free(): invalid pointer
+  #4 avahi_entry_group_free () from libavahi-client.so.3
+  #5 avahi_client_free () from libavahi-client.so.3
+  #6 client_callback () from module-zeroconf-publish.so
+
+Publish the main service with a defer event in the Avahi thread as well, like
+the sinks and sources. publish_all_services() has nothing left to return.
+---
+ src/modules/module-zeroconf-publish.c | 27 ++++++++++++++++++---------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/src/modules/module-zeroconf-publish.c b/src/modules/module-zeroconf-publish.c
+index b39afafe..6721f628 100644
+--- a/src/modules/module-zeroconf-publish.c
++++ b/src/modules/module-zeroconf-publish.c
+@@ -571,11 +571,24 @@ fail:
+     return r;
+ }
+ 
++/* Runs in Avahi mainloop context */
++static void publish_main_service_once(pa_mainloop_api *api PA_GCC_UNUSED, void *userdata) {
++    struct userdata *u = userdata;
++
++    pa_assert(u);
++
++    /* This is called via a defer event, so client_free() may have been called
++     * or the connection may have been lost since the event was created. */
++    if (u->client_freed || !u->client || avahi_client_get_state(u->client) != AVAHI_CLIENT_S_RUNNING)
++        return;
++
++    publish_main_service(u);
++}
++
+ /* Runs in PA mainloop context */
+-static int publish_all_services(struct userdata *u) {
++static void publish_all_services(struct userdata *u) {
+     pa_sink *sink;
+     pa_source *source;
+-    int r = -1;
+     uint32_t idx;
+ 
+     pa_assert(u);
+@@ -596,13 +609,9 @@ static int publish_all_services(struct userdata *u) {
+             pa_threaded_mainloop_unlock(u->mainloop);
+         }
+ 
+-    if (publish_main_service(u) < 0)
+-        goto fail;
+-
+-    r = 0;
+-
+-fail:
+-    return r;
++    pa_threaded_mainloop_lock(u->mainloop);
++    pa_mainloop_api_once(u->api, publish_main_service_once, u);
++    pa_threaded_mainloop_unlock(u->mainloop);
+ }
+ 
+ /* Runs in Avahi mainloop context */
+-- 
+2.54.0 (Apple Git-157)
+
