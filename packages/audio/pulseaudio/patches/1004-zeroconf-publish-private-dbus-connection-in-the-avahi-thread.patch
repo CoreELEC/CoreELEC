@@ -1,0 +1,87 @@
+From 7c1b558071b7111c1f111e92b18bbb9e2abe3e9d Mon Sep 17 00:00:00 2001
+From: Tyler Feldstein <62386566+tylerfeldstein@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 13:40:03 -0500
+Subject: [PATCH 2/2] zeroconf-publish: Don't use the PA mainloop's D-Bus
+ connection in the Avahi thread
+
+get_icon_name() is called from client_callback(), in the Avahi thread. It used
+pa_dbus_bus_get(), which adds its I/O, timeout and defer events to the PA
+mainloop and looks up the connection in the shared properties of the core. The
+PA mainloop runs in the other thread at that time and nothing protects either
+of them.
+
+Use a private connection for this one call.
+---
+ src/modules/module-zeroconf-publish.c | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
+
+diff --git a/src/modules/module-zeroconf-publish.c b/src/modules/module-zeroconf-publish.c
+index 6721f628..ce892381 100644
+--- a/src/modules/module-zeroconf-publish.c
++++ b/src/modules/module-zeroconf-publish.c
+@@ -47,7 +47,7 @@
+ #include <pulsecore/protocol-native.h>
+ 
+ #ifdef HAVE_DBUS
+-#include <pulsecore/dbus-shared.h>
++#include <dbus/dbus.h>
+ 
+ #define HOSTNAME_DBUS_INTERFACE "org.freedesktop.hostname1"
+ #define HOSTNAME_DBUS_PATH "/org/freedesktop/hostname1"
+@@ -674,11 +674,11 @@ static int avahi_process_msg(pa_msgobject *o, int code, void *data, int64_t offs
+ }
+ 
+ #ifdef HAVE_DBUS
+-static char *get_icon_name(pa_module*m) {
++/* Runs in Avahi mainloop context */
++static char *get_icon_name(void) {
+     const char *interface = HOSTNAME_DBUS_INTERFACE;
+     const char *property = HOSTNAME_DBUS_ICON_PROPERTY;
+     char *icon_name = NULL;
+-    pa_dbus_connection *bus;
+     DBusError error;
+     DBusMessageIter args;
+     DBusMessage *msg = NULL;
+@@ -688,13 +688,15 @@ static char *get_icon_name(pa_module*m) {
+ 
+     dbus_error_init(&error);
+ 
+-    if (!(bus = pa_dbus_bus_get(m->core, DBUS_BUS_SYSTEM, &error))) {
++    /* The connection from pa_dbus_bus_get() belongs to the PA mainloop, so it
++     * can't be used in this thread. */
++    if (!(conn = dbus_bus_get_private(DBUS_BUS_SYSTEM, &error))) {
+         pa_log("Failed to get system bus connection: %s", error.message);
+         dbus_error_free(&error);
+         goto out;
+     }
+ 
+-    conn = pa_dbus_connection_get(bus);
++    dbus_connection_set_exit_on_disconnect(conn, false);
+ 
+     msg = dbus_message_new_method_call(HOSTNAME_DBUS_INTERFACE,
+                                        HOSTNAME_DBUS_PATH,
+@@ -731,8 +733,10 @@ out:
+     if (msg)
+         dbus_message_unref(msg);
+ 
+-    if (bus)
+-        pa_dbus_connection_unref(bus);
++    if (conn) {
++        dbus_connection_close(conn);
++        dbus_connection_unref(conn);
++    }
+ 
+     return icon_name;
+ }
+@@ -754,7 +758,7 @@ static void client_callback(AvahiClient *c, AvahiClientState state, void *userda
+ 
+ #ifdef HAVE_DBUS
+             /* Request icon name through D-BUS */
+-            u->icon_name = get_icon_name(u->module);
++            u->icon_name = get_icon_name();
+ #endif
+ 
+             break;
+-- 
+2.54.0 (Apple Git-157)
+
