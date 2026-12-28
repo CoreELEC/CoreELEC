@@ -169,7 +169,7 @@
     </motorcomm_a>
   </motorcomm>
 
-  <wol status="migrated" version="3">
+  <wol status="migrated" dt_id_exclude="s6_s905x5_ugoos_am9" version="4">
     <wol_on name="on">
       <cmd path="ethernet@f*000 wol" type="i" >
         <value>1</value>
