@@ -1,0 +1,52 @@
+From: Tyler Feldstein <62386566+tylerfeldstein@users.noreply.github.com>
+Subject: [PATCH] psci: let a driver put the system back to sleep after a wake
+
+struct platform_suspend_ops has suspend_again for a wake that turns out not to be
+meant for the system. It is asked before the devices are resumed, so the display
+and all programs stay as they are. The PSCI suspend didn't offer it. Add it, with
+one function to register for a built-in driver. The HDMI-CEC driver in
+common_drivers uses it.
+---
+diff --git a/drivers/firmware/psci/psci.c b/drivers/firmware/psci/psci.c
+--- a/drivers/firmware/psci/psci.c
++++ b/drivers/firmware/psci/psci.c
+@@ -382,9 +382,24 @@
+ 	return cpu_suspend(0, psci_system_suspend);
+ }
+ 
++static bool (*psci_suspend_again_cb)(void);
++
++void psci_set_suspend_again(bool (*suspend_again)(void))
++{
++	WRITE_ONCE(psci_suspend_again_cb, suspend_again);
++}
++
++static bool psci_system_suspend_again(void)
++{
++	bool (*suspend_again)(void) = READ_ONCE(psci_suspend_again_cb);
++
++	return suspend_again && suspend_again();
++}
++
+ static const struct platform_suspend_ops psci_suspend_ops = {
+ 	.valid          = suspend_valid_only_mem,
+ 	.enter          = psci_system_suspend_enter,
++	.suspend_again  = psci_system_suspend_again,
+ };
+ 
+ static void __init psci_init_system_reset2(void)
+diff --git a/include/linux/psci.h b/include/linux/psci.h
+--- a/include/linux/psci.h
++++ b/include/linux/psci.h
+@@ -43,6 +43,11 @@
+ 
+ struct psci_0_1_function_ids get_psci_0_1_function_ids(void);
+ 
++/* Ask after each wake from a system suspend if the system should suspend again at
++ * once, see suspend_again in struct platform_suspend_ops. For one built-in driver.
++ */
++void psci_set_suspend_again(bool (*suspend_again)(void));
++
+ #if defined(CONFIG_ARM_PSCI_FW)
+ int __init psci_dt_init(void);
+ #else
