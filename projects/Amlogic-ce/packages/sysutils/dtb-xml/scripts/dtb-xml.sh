@@ -144,6 +144,22 @@ function check_path() {
 }
 
 #########################################################
+# dt_id_excluded
+#########################################################
+# Return 0 if the node does not apply for this device by dt_id_exclude
+function dt_id_excluded() {
+  for dt_id in $(xmlstarlet sel -t -v "//$1/@dt_id_exclude" $xml_file); do
+    case "$DT_ID" in
+      *$dt_id*)
+        return 0
+        ;;
+    esac
+  done
+
+  return 1
+}
+
+#########################################################
 # fdt_item_exists
 #########################################################
 # Return 0 if the property ('d') or node ('r') of a cmd path exists
@@ -285,6 +301,11 @@ function migrate_dtb_to_xml() {
       fi
     fi
 
+    if dt_id_excluded $node; then
+      log " not applicable as dt_id is excluded"
+      option_nodes=""
+    fi
+
     for option in $option_nodes; do
       cmd_count=$(xmlstarlet sel -t -c "count(//$node/$option/cmd)" $xml_file)
       cmd_remove_exist=$(xmlstarlet sel -t -i "//$node/$option/cmd[@option='d' or @option='r']" -o "1" $xml_file)
@@ -420,6 +441,14 @@ function update_dtb_by_dtb_xml() {
         xmlstarlet ed -L -u "//$node/@status" -v "migrated" $xml_file
         continue
       fi
+    fi
+
+    if dt_id_excluded $node; then
+      log ""
+      log " not applicable as dt_id is excluded"
+      log ""
+      xmlstarlet ed -L -u "//$node/@status" -v "migrated" $xml_file
+      continue
     fi
     log ""
 
