@@ -1,0 +1,109 @@
+From 161ac8d36dd22cb1bf1ea7c7e435b8f01a54ec68 Mon Sep 17 00:00:00 2001
+From: bruz <103565935+the-bruz@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 08:38:23 -0600
+Subject: [PATCH] wifi: Scope authentication failures to the failed service
+
+An authentication failure on one saved network can suppress the
+delayed status 17 retry for a different network on the same interface.
+Clearing auth_failed on every connect would also allow a new attempt
+on the same service to retry with a stale passphrase.
+
+Remember the failed service identifier, which survives a network
+object being recreated. Clear it when starting a connection to a
+different service. Keep the existing resets on successful connection
+and Wi-Fi disable, and free the identifier on device removal.
+---
+ plugins/wifi.c | 34 ++++++++++++++++++++++++----------
+ 1 file changed, 24 insertions(+), 10 deletions(-)
+
+diff --git a/plugins/wifi.c b/plugins/wifi.c
+index 4893598..9874d69 100644
+--- a/plugins/wifi.c
++++ b/plugins/wifi.c
+@@ -167,7 +167,7 @@ struct wifi_data {
+ 	int disconnect_code;
+ 	int assoc_code;
+ 	bool assoc_rejected;
+-	bool auth_failed;
++	char *auth_failed_service;
+ 	char *reject_service;
+ 	int reject_stage;
+ 	unsigned int reject_timeout;
+@@ -961,6 +961,7 @@ static void wifi_remove(struct connman_device *device)
+ 
+ 	g_free(wifi->autoscan);
+ 	g_free(wifi->identifier);
++	g_free(wifi->auth_failed_service);
+ 	g_free(wifi);
+ }
+ 
+@@ -1649,7 +1650,7 @@ static int wifi_disable(struct connman_device *device)
+ 
+ 	stop_autoscan(device);
+ 	stop_reject_retry(wifi);
+-	wifi->auth_failed = false;
++	g_clear_pointer(&wifi->auth_failed_service, g_free);
+ 
+ 	if (connman_device_get_scanning(device, CONNMAN_SERVICE_TYPE_P2P)) {
+ 		g_source_remove(wifi->p2p_find_timeout);
+@@ -2282,6 +2283,16 @@ static int network_connect(struct connman_network *network)
+ 		wifi->pending_network = network;
+ 		g_free(ssid);
+ 	} else {
++		/* Keep the failure across reconnects to the same service. */
++		if (wifi->auth_failed_service) {
++			struct connman_service *service;
++
++			service = connman_service_lookup_from_network(network);
++			if (service && g_strcmp0(wifi->auth_failed_service,
++					connman_service_get_identifier(service)))
++				g_clear_pointer(&wifi->auth_failed_service, g_free);
++		}
++
+ 		ssid_init(ssid, network);
+ 
+ 		wifi->network = connman_network_ref(network);
+@@ -2631,16 +2642,19 @@ static bool handle_retryable_connection_failures(GSupplicantInterface *interface
+ 	if (!is_auth_failure && !has_transient_assoc_failure(wifi))
+ 		return false;
+ 
+-	if (is_auth_failure || wifi->assoc_code == ASSOC_STATUS_AUTH_TIMEOUT)
+-		wifi->auth_failed = true;
+-
+-	if (wifi->connected)
+-		return false;
+-
+ 	service = connman_service_lookup_from_network(network);
+ 	if (!service)
+ 		return false;
+ 
++	if (is_auth_failure || wifi->assoc_code == ASSOC_STATUS_AUTH_TIMEOUT) {
++		g_free(wifi->auth_failed_service);
++		wifi->auth_failed_service =
++				g_strdup(connman_service_get_identifier(service));
++	}
++
++	if (wifi->connected)
++		return false;
++
+ 	wifi->retries++;
+ 
+ 	if (connman_service_get_favorite(service)
+@@ -2727,7 +2741,7 @@ static void interface_state(GSupplicantInterface *interface)
+ 		/* though it should be already stopped: */
+ 		stop_autoscan(device);
+ 		stop_reject_retry(wifi);
+-		wifi->auth_failed = false;
++		g_clear_pointer(&wifi->auth_failed_service, g_free);
+ 
+ 		if (!handle_wps_completion(interface, network, device, wifi))
+ 			break;
+@@ -2760,7 +2774,7 @@ static void interface_state(GSupplicantInterface *interface)
+ 		if (handle_retryable_connection_failures(interface, network, wifi))
+ 			break;
+ 
+-		if (wifi->assoc_rejected && !wifi->auth_failed) {
++		if (wifi->assoc_rejected && !wifi->auth_failed_service) {
+ 			struct connman_service *service;
+ 			const char *ident;
+ 
