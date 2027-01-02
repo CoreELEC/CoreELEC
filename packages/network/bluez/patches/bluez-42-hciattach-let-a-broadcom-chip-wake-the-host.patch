@@ -1,0 +1,93 @@
+From: Tyler Feldstein <62386566+tylerfeldstein@users.noreply.github.com>
+Subject: [PATCH] hciattach: let a Broadcom chip wake the host
+
+A Bluetooth remote could not wake a sleeping box: hciattach never sets the
+sleep mode of the chip. It is off out of reset, and the chip then does not
+use the HOST_WAKE wire that the firmware of the box watches during a sleep.
+
+Send Set_Sleepmode_Param (0xfc27) with the values the hci_bcm driver of Linux
+uses, on boards whose device tree names both wake wires.
+---
+--- a/tools/hciattach_bcm43xx.c
++++ b/tools/hciattach_bcm43xx.c
+@@ -214,12 +214,70 @@
+ 
+ 	if (set_speed(fd, ti, speed) < 0) {
+ 		perror("Can't set host baud rate");
++		return -1;
++	}
++
++	return 0;
++}
++
++/*
++ * Let the chip wake the host, over the two wires that boards have for this:
++ * BT_WAKE (host to chip) and HOST_WAKE (chip to host).
++ *
++ * Out of reset the sleep mode is off. The chip then never drives HOST_WAKE,
++ * so a Bluetooth remote cannot wake a sleeping box, and it does not know that
++ * the host has stopped reading from the serial port.
++ *
++ * The values are the ones of default_sleep_params in the hci_bcm driver of
++ * Linux. The chip may only sleep while BT_WAKE is low, and the Amlogic driver
++ * (bt_device.c) holds it high, so the chip still answers at any time.
++ */
++static int bcm43xx_set_sleep_mode(int fd)
++{
++	static const unsigned char cmd[] = {
++		HCI_COMMAND_PKT, 0x27, 0xfc, 0x0c,
++		0x01,	/* sleep mode: UART */
++		0x02,	/* host idle threshold, in 300 ms */
++		0x02,	/* chip idle threshold, in 300 ms */
++		0x01,	/* BT_WAKE is active high */
++		0x00,	/* HOST_WAKE is active low */
++		0x01,	/* allow host sleep during SCO */
++		0x01,	/* combine sleep mode and LPM */
++		0x00,	/* no tristate control of the UART */
++		0x00, 0x00, 0x00,	/* USB only */
++		0x01,	/* pulsed HOST_WAKE */
++	};
++	unsigned char resp[CC_MIN_SIZE];
++
++	printf("Let the controller wake the host\n");
++
++	tcflush(fd, TCIOFLUSH);
++
++	if (write(fd, cmd, sizeof(cmd)) != sizeof(cmd)) {
++		fprintf(stderr, "Failed to write sleep mode command\n");
+ 		return -1;
+ 	}
+ 
++	if (read_hci_event(fd, resp, sizeof(resp)) < CC_MIN_SIZE) {
++		fprintf(stderr, "Failed to set sleep mode, invalid HCI event\n");
++		return -1;
++	}
++
++	if (resp[4] != cmd[1] || resp[5] != cmd[2] || resp[6] != CMD_SUCCESS) {
++		fprintf(stderr, "Failed to set sleep mode, command failure\n");
++		return -1;
++	}
++
+ 	return 0;
+ }
+ 
++/* Without both wires a sleeping chip could not be reached, or not be heard. */
++static int bcm43xx_has_wake_lines(void)
++{
++	return access("/proc/device-tree/aml_bt/hostwake-gpios", F_OK) == 0 &&
++		access("/proc/device-tree/aml_bt/btwakeup-gpios", F_OK) == 0;
++}
++
+ static int bcm43xx_load_firmware(int fd, const char *fw)
+ {
+ 	unsigned char cmd[] = { HCI_COMMAND_PKT, 0x2e, 0xfc, 0x00 };
+@@ -389,5 +447,9 @@
+ 	if (bcm43xx_set_speed(fd, ti, speed))
+ 		return -1;
+ 
++	/* Bluetooth works without it, so a failure is only reported */
++	if (bcm43xx_has_wake_lines())
++		bcm43xx_set_sleep_mode(fd);
++
+ 	return 0;
+ }
