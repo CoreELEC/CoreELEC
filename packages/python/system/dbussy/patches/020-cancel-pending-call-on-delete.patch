@@ -1,0 +1,13 @@
+Cancel the pending call before the last reference is dropped. libdbus
+keeps the call until the reply arrives and would run a freed callback.
+
+--- a/dbussy.py
++++ b/dbussy.py
+@@ -4870,6 +4870,7 @@ class PendingCall :
+ 
+     def __del__(self) :
+         if self._dbobj != None :
++            dbus.dbus_pending_call_cancel(self._dbobj)
+             dbus.dbus_pending_call_unref(self._dbobj)
+             self._dbobj = None
+         #end if
