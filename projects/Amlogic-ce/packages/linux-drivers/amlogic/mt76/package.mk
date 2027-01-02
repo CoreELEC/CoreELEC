@@ -35,6 +35,7 @@ make_target() {
     CONFIG_MT7663U=m \
     CONFIG_MT7921_COMMON=m \
     CONFIG_MT7921S=m \
+    CONFIG_MT7921U=m \
     KCFLAGS="-DCONFIG_MT76_LEDS" \
     KERNEL_SRC=$(kernel_path)
 }
