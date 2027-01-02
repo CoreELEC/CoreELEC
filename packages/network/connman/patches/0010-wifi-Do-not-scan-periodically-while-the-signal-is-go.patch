@@ -1,0 +1,69 @@
+From c29c1b01a15fe4e27656f1c660bcfbf3ee766cad Mon Sep 17 00:00:00 2001
+From: Kodi-Allen <beanbag@tutamail.com>
+Date: Fri, 1 Jan 2027 22:58:45 +0100
+Subject: [PATCH] wifi: Do not scan periodically while the signal is good
+
+With BackgroundScanning enabled, wpa_supplicant scans every 300 seconds
+even at full signal strength. A scan can slow down traffic for more than
+ten seconds, which stalls high bitrate video.
+
+Do not scan periodically while the signal is good. When it drops below
+-65 dBm, scan at once and then every 300 seconds, so roaming still works.
+The short interval is 300 because wpa_supplicant derives the number of
+short scans from long / short. Keep the BSS expiration age at 310 seconds.
+---
+ plugins/wifi.c | 25 ++++++++++---------------
+ 1 file changed, 10 insertions(+), 15 deletions(-)
+
+diff --git a/plugins/wifi.c b/plugins/wifi.c
+index 9874d69..941af86 100644
+--- a/plugins/wifi.c
++++ b/plugins/wifi.c
+@@ -65,7 +65,13 @@
+ #define INACTIVE_TIMEOUT  12	/* in seconds */
+ #define FAVORITE_MAXIMUM_RETRIES 2
+ 
+-#define BGSCAN_DEFAULT "simple:30:-65:300"
++/*
++ * A scan takes the radio off the channel of the access point for more than
++ * ten seconds and stalls traffic. Do not scan periodically while the signal is
++ * good. Below the threshold scan at once, then every 300 seconds, to roam.
++ */
++#define BGSCAN_DEFAULT "simple:300:-65:86400"
++#define BSS_EXPIRATION_AGE 300
+ #define AUTOSCAN_EXPONENTIAL "exponential:3:300"
+ #define AUTOSCAN_SINGLE "single:3"
+ #define SCAN_MAX_DURATION 10
+@@ -1566,8 +1572,6 @@ static void interface_create_callback(int result,
+ 							void *user_data)
+ {
+ 	struct wifi_data *wifi = user_data;
+-	char *bgscan_range_max;
+-	long value;
+ 
+ 	DBG("result %d ifname %s, wifi %p", result,
+ 				g_supplicant_interface_get_ifname(interface),
+@@ -1585,20 +1589,11 @@ static void interface_create_callback(int result,
+ 	}
+ 
+ 	/*
+-	 * Set the BSS expiration age to match the long scanning
+-	 * interval to avoid the loss of unconnected networks between
+-	 * two scans.
++	 * Set the BSS expiration age to match the scanning interval to
++	 * avoid the loss of unconnected networks between two scans.
+ 	 */
+-	bgscan_range_max = strrchr(BGSCAN_DEFAULT, ':');
+-	if (!bgscan_range_max || strlen(bgscan_range_max) < 1)
+-		return;
+-
+-	value = strtol(bgscan_range_max + 1, NULL, 10);
+-	if (value <= 0 || errno == ERANGE)
+-		return;
+-
+ 	if (g_supplicant_interface_set_bss_expiration_age(interface,
+-					value + SCAN_MAX_DURATION) < 0) {
++					BSS_EXPIRATION_AGE + SCAN_MAX_DURATION) < 0) {
+ 		connman_warn("Failed to set bss expiration age");
+ 	}
+ }
